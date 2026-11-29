@@ -15,18 +15,19 @@
 #   ros2 run thrust_allocator thrust_allocator_node --ros-args --params-file <this file>
 # On the robot the same block goes in interfacing_bringup/config/interfacing.yaml.
 #
-# PLACEHOLDER layout, NOT our ROV: four horizontal thrusters at 45 degrees in the corners and two vertical ones,
-# like a BlueROV2. Measure ours from the CAD, from the centre of mass, in base_link (x forward, y left, z up).
+# Horizontal thrusters: MEASURED corner spacing, 479 mm front to back (thruster 1 to 3) and 677 mm corner to corner
+# (0 to 3), so 478.4 mm side to side: an almost square 479 x 478.4 mm.  Guess center of mass is in middle. Measurements from current CAD
+# Frame: base_link, from the centre of mass, x forward, y left, z up.
 # The order here is the order of /thrusters/forces, so it must match thruster_driver's `channels`.
 /**/thrust_allocator_node:
   ros__parameters:
     thruster_positions: [
-       0.15,  0.10,  0.00,   # 0 front left
-       0.15, -0.10,  0.00,   # 1 front right
-      -0.15,  0.10,  0.00,   # 2 rear left
-      -0.15, -0.10,  0.00,   # 3 rear right
-       0.00,  0.11,  0.00,   # 4 vertical left
-       0.00, -0.11,  0.00    # 5 vertical right
+       0.2395,  0.2392,  0.00,   # 0 front left
+       0.2395, -0.2392,  0.00,   # 1 front right
+      -0.2395,  0.2392,  0.00,   # 2 rear left
+      -0.2395, -0.2392,  0.00,   # 3 rear right
+       0.00,    0.11,    0.00,   # 4 vertical left   (placeholder)
+       0.00,   -0.11,    0.00    # 5 vertical right  (placeholder)
     ]
     # The way a POSITIVE force pushes the ROV. Any length; it is normalised.
     thruster_directions: [
