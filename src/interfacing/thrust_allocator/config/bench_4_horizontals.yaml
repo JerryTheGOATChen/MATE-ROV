@@ -13,18 +13,19 @@
 # limitations under the License.
 # Bench test with only the four horizontals. Pass it as a second --params-file, after thrust_allocator.yaml; it
 # replaces the layout. Expect warnings that heave, roll and pitch are unreachable.
+---
 /**/thrust_allocator_node:
   ros__parameters:
     thruster_positions: [
-       0.2395,  0.2392,  0.00,   # 0 front left
-       0.2395, -0.2392,  0.00,   # 1 front right
+      0.2395,  0.2392,  0.00,   # 0 front left
+      0.2395, -0.2392,  0.00,   # 1 front right
       -0.2395,  0.2392,  0.00,   # 2 rear left
       -0.2395, -0.2392,  0.00    # 3 rear right
     ]
     thruster_directions: [
-       1.0, -1.0,  0.0,
-       1.0,  1.0,  0.0,
-       1.0,  1.0,  0.0,
-       1.0, -1.0,  0.0
+      1.0, -1.0,  0.0,
+      1.0,  1.0,  0.0,
+      1.0,  1.0,  0.0,
+      1.0, -1.0,  0.0
     ]
     thruster_groups: [0, 1, 2, 3]

@@ -14,6 +14,7 @@
 # Bench test with only the four horizontals on the Pi 5's hardware PWM. Pass it as a second --params-file, after
 # thruster_driver.yaml. Needs a PWM overlay enabling all four channels (npwm should read 4) and write access to
 # /sys/class/pwm.
+---
 /**/thruster_driver_node:
   ros__parameters:
     backend: sysfs

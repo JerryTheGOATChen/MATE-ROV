@@ -32,7 +32,7 @@ struct ThrustCurve
 /// Everything needed to turn per-thruster forces into pulse widths.
 struct ThrusterConfig
 {
-  std::vector<int> channels;   // PWM board channel of thruster i; thrusters wired to one line share a channel
+  std::vector<int> channels;  // PWM board channel of thruster i; thrusters wired to one line share a channel
   std::vector<bool> reversed;  // true flips the sign of thruster i's force
   ThrustCurve curve;
   double neutral_us{1500.0};

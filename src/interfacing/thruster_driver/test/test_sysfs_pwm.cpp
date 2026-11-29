@@ -52,9 +52,16 @@ public:
       write(dir / "enable", "1");
     }
   }
-  ~FakeChip() {fs::remove_all(root_);}
 
-  const fs::path & path() const {return root_;}
+  ~FakeChip()
+  {
+    fs::remove_all(root_);
+  }
+
+  const fs::path & path() const
+  {
+    return root_;
+  }
 
   std::string read(int channel, const std::string & file) const
   {
@@ -65,7 +72,11 @@ public:
   }
 
 private:
-  static void write(const fs::path & path, const std::string & value) {std::ofstream(path) << value;}
+  static void write(const fs::path & path, const std::string & value)
+  {
+    std::ofstream(path) << value;
+  }
+
   fs::path root_;
 };
 
@@ -112,6 +123,6 @@ TEST_CASE("Bad channels, pulses and chips are rejected", "[sysfs_pwm]")
   REQUIRE_THROWS_AS(SysfsPwmBoard(chip.path() / "missing", {0}, 50.0), std::system_error);
 
   SysfsPwmBoard board(chip.path(), {0}, 50.0);
-  REQUIRE_THROWS_AS(board.set_pulse_us(1, 1500.0), std::invalid_argument);   // not set up
+  REQUIRE_THROWS_AS(board.set_pulse_us(1, 1500.0), std::invalid_argument);  // not set up
   REQUIRE_THROWS_AS(board.set_pulse_us(0, 25000.0), std::invalid_argument);  // longer than 20 ms
 }

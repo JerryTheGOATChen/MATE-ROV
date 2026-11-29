@@ -14,11 +14,10 @@
 
 #pragma once
 
+#include <Eigen/Dense>
 #include <optional>
 #include <string>
 #include <vector>
-
-#include <Eigen/Dense>
 
 namespace thrust_allocator
 {
@@ -29,7 +28,7 @@ using Wrench = Eigen::Matrix<double, 6, 1>;
 /// Where one thruster sits and which way it pushes, in base_link.
 struct Thruster
 {
-  Eigen::Vector3d position;   // m, from the centre of mass
+  Eigen::Vector3d position;  // m, from the centre of mass
   Eigen::Vector3d direction;  // the way a positive force pushes the ROV; any length, normalised on use
 };
 
@@ -52,13 +51,22 @@ public:
   Eigen::VectorXd allocate(const Wrench & wrench) const;
 
   /// The 6xN allocation matrix B.
-  const Eigen::MatrixXd & matrix() const {return matrix_;}
+  const Eigen::MatrixXd & matrix() const
+  {
+    return matrix_;
+  }
 
   /// How many of the 6 wrench directions the layout can push in.
-  int rank() const {return rank_;}
+  int rank() const
+  {
+    return rank_;
+  }
 
   /// Number of groups, G.
-  int group_count() const {return static_cast<int>(group_matrix_.cols());}
+  int group_count() const
+  {
+    return static_cast<int>(group_matrix_.cols());
+  }
 
   /// How much of a push along `axis` (0-5: fx, fy, fz, tx, ty, tz) the layout can make, from 0 (none) to 1 (all).
   double reach(int axis) const;
