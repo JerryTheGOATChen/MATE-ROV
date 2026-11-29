@@ -1,0 +1,48 @@
+# Copyright (c) 2025-present WATonomous. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# Example parameters for running the allocator on its own:
+#   ros2 run thrust_allocator thrust_allocator_node --ros-args --params-file <this file>
+# On the robot the same block goes in interfacing_bringup/config/interfacing.yaml.
+#
+# PLACEHOLDER layout, NOT our ROV: four horizontal thrusters at 45 degrees in the corners and two vertical ones,
+# like a BlueROV2. Measure ours from the CAD, from the centre of mass, in base_link (x forward, y left, z up).
+# The order here is the order of /thrusters/forces, so it must match thruster_driver's `channels`.
+/**/thrust_allocator_node:
+  ros__parameters:
+    thruster_positions: [
+       0.15,  0.10,  0.00,   # 0 front left
+       0.15, -0.10,  0.00,   # 1 front right
+      -0.15,  0.10,  0.00,   # 2 rear left
+      -0.15, -0.10,  0.00,   # 3 rear right
+       0.00,  0.11,  0.00,   # 4 vertical left
+       0.00, -0.11,  0.00    # 5 vertical right
+    ]
+    # The way a POSITIVE force pushes the ROV. Any length; it is normalised.
+    thruster_directions: [
+       1.0, -1.0,  0.0,
+       1.0,  1.0,  0.0,
+       1.0,  1.0,  0.0,
+       1.0, -1.0,  0.0,
+       0.0,  0.0,  1.0,
+       0.0,  0.0,  1.0
+    ]
+    # A label per thruster. Thrusters with the same label always get the same force: the two verticals share one
+    # PWM signal line, so they're one group. That costs roll control, which the ROV doesn't need if it's stable in
+    # roll on its own. Leave it out (or give every thruster its own label) for independent thrusters.
+    thruster_groups: [0, 1, 2, 3, 4, 4]
+    # Per thruster. A Blu-Thrust Z80E-290 on 12 V gives about 35.3 N forward and 31.4 N reverse at ~13.5 A each.
+    # Lower these if the power budget can't feed every thruster at full current at once.
+    max_forward_n: 35.3
+    max_reverse_n: 31.4
+    frame_id: base_link
