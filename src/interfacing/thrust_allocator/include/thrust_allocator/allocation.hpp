@@ -36,54 +36,45 @@ struct Thruster
 /**
  * @brief Splits a body wrench into one force per thruster.
  *
- * Column i of the 6xN allocation matrix B is the wrench thruster i makes per newton: [d_i; r_i x d_i]. The forces are
- * the least-squares solution f = pinv(B) * wrench. Directions the layout can't push in (rank of B below 6) are
- * dropped. If any force is beyond its thruster's limit, every force is scaled down by the same factor, so the ROV
- * pushes in the requested direction, just weaker.
- *
- * Thrusters in one group always get the same force, e.g. two thrusters wired to one PWM line. A group acts like one
- * thruster whose column is the sum of its members' columns, so the solve runs on a 6xG matrix with one column per
- * group, and each member gets its group's force. Whatever the group can't do on its own (a vertical pair can't
- * roll) is dropped like any other unreachable direction.
+ * Column i of the 6xN allocation matrix B is [d_i; r_i x d_i]. Thrusters in one group share a force, so their columns
+ * are summed into a 6xG matrix G, and the forces are f = pinv(G) * wrench: the closest wrench the layout can make,
+ * with the smallest forces. If a force is over its limit, all forces are scaled down together, keeping the direction.
  */
 class Allocator
 {
 public:
-  /// `groups` holds a label per thruster; thrusters with the same label get the same force. Empty means every
-  /// thruster is on its own.
-  /// @throws std::invalid_argument for no thrusters, a zero direction, non-positive limits, or a `groups` that
-  /// isn't empty and doesn't have one label per thruster
+  /// `groups` has a label per thruster; equal labels get equal forces. Empty means every thruster is on its own.
+  /// @throws std::invalid_argument for no thrusters, a zero direction, non-positive limits, or a wrong-sized `groups`
   Allocator(
     std::vector<Thruster> thrusters, double max_forward_n, double max_reverse_n, const std::vector<int> & groups = {});
 
   /// One force in N per thruster, in the order the thrusters were given.
   Eigen::VectorXd allocate(const Wrench & wrench) const;
 
-  /// The 6xN allocation matrix, one column per thruster.
+  /// The 6xN allocation matrix B.
   const Eigen::MatrixXd & matrix() const {return matrix_;}
 
-  /// How many of the 6 wrench directions this layout can push in, with the groups taken into account.
+  /// How many of the 6 wrench directions the layout can push in.
   int rank() const {return rank_;}
 
-  /// How many independent forces the solve has: one per group.
+  /// Number of groups, G.
   int group_count() const {return static_cast<int>(group_matrix_.cols());}
 
-  /// How much of a pure push along `axis` (0-5: fx, fy, fz, tx, ty, tz) the layout can make: 1 for all of it, 0 for
-  /// none. Between the two, a request along that axis also comes out partly along others.
+  /// How much of a push along `axis` (0-5: fx, fy, fz, tx, ty, tz) the layout can make, from 0 (none) to 1 (all).
   double reach(int axis) const;
 
 private:
   Eigen::MatrixXd matrix_;
-  Eigen::MatrixXd group_matrix_;  // 6xG, column g = sum of the columns of group g's thrusters
-  Eigen::MatrixXd pseudo_inverse_;  // of group_matrix_, G x 6
-  std::vector<Eigen::Index> group_of_;  // the column of group_matrix_ each thruster belongs to
+  Eigen::MatrixXd group_matrix_;  // G
+  Eigen::MatrixXd pseudo_inverse_;  // pinv(G)
+  std::vector<Eigen::Index> group_of_;  // group of each thruster
   double max_forward_n_;
   double max_reverse_n_;
   int rank_{0};
 };
 
-/// Builds thrusters from flat [x, y, z, x, y, z, ...] arrays, as the node's parameters hold them.
-/// @returns why the arrays can't be used, or nothing if `thrusters` was filled in
+/// Builds thrusters from the node's flat [x, y, z, x, y, z, ...] parameter arrays.
+/// @returns why the arrays can't be used, or nothing on success
 std::optional<std::string> thrusters_from_arrays(
   const std::vector<double> & positions, const std::vector<double> & directions, std::vector<Thruster> & thrusters);
 

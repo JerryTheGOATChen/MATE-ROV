@@ -38,12 +38,9 @@
        0.0,  0.0,  1.0,
        0.0,  0.0,  1.0
     ]
-    # A label per thruster. Thrusters with the same label always get the same force: the two verticals share one
-    # PWM signal line, so they're one group. That costs roll control, which the ROV doesn't need if it's stable in
-    # roll on its own. Leave it out (or give every thruster its own label) for independent thrusters.
+    # Equal labels always get equal forces. The verticals share one PWM line, so they're one group (no roll control).
     thruster_groups: [0, 1, 2, 3, 4, 4]
-    # Per thruster. A Blu-Thrust Z80E-290 on 12 V gives about 35.3 N forward and 31.4 N reverse at ~13.5 A each.
-    # Lower these if the power budget can't feed every thruster at full current at once.
+    # Per thruster: Z80E-290 at 12 V, ~13.5 A each at full thrust. Lower them if the power budget needs it.
     max_forward_n: 35.3
     max_reverse_n: 31.4
     frame_id: base_link

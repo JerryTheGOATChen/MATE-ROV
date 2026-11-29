@@ -30,7 +30,7 @@ using thrust_allocator::Wrench;
 namespace
 {
 
-/// Four horizontal thrusters at 45 degrees in the corners and two vertical ones, as in config/thrust_allocator.yaml
+/// A BlueROV2-style layout: four horizontal thrusters at 45 degrees in the corners and two vertical ones
 std::vector<Thruster> vectored_six()
 {
   return {
