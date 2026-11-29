@@ -15,15 +15,15 @@
 #   ros2 run thrust_allocator thrust_allocator_node --ros-args \
 #     --params-file <share>/thrust_allocator/config/thrust_allocator.yaml \
 #     --params-file <share>/thrust_allocator/config/bench_4_horizontals.yaml
-# Still the PLACEHOLDER corners from the main file, minus the verticals. With no verticals the allocator warns that it
-# can't heave, roll or pitch; that's expected.
+# The same measured corners as the main file (479 x 478.4 mm, centre of mass assumed in the middle), minus the
+# verticals. With no verticals the allocator warns that it can't heave, roll or pitch; that's expected.
 /**/thrust_allocator_node:
   ros__parameters:
     thruster_positions: [
-       0.15,  0.10,  0.00,   # 0 front left
-       0.15, -0.10,  0.00,   # 1 front right
-      -0.15,  0.10,  0.00,   # 2 rear left
-      -0.15, -0.10,  0.00    # 3 rear right
+       0.2395,  0.2392,  0.00,   # 0 front left
+       0.2395, -0.2392,  0.00,   # 1 front right
+      -0.2395,  0.2392,  0.00,   # 2 rear left
+      -0.2395, -0.2392,  0.00    # 3 rear right
     ]
     thruster_directions: [
        1.0, -1.0,  0.0,
