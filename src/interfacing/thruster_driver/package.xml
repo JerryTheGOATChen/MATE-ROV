@@ -3,19 +3,18 @@
 <package format="3">
   <name>thruster_driver</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
-  <maintainer email="ogjec@todo.todo">ogjec</maintainer>
+  <description>Drives the thrusters' ESCs with PWM, holding them at neutral when in doubt</description>
+  <maintainer email="hello@watonomous.ca">WATonomous</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <depend>rclcpp_lifecycle</depend>
   <depend>rclcpp_components</depend>
+  <depend>rclcpp_lifecycle</depend>
   <depend>std_msgs</depend>
 
-  <test_depend>ament_lint_auto</test_depend>
-  <test_depend>ament_lint_common</test_depend>
+  <test_depend>wato_test</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
