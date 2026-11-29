@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -80,7 +81,7 @@ SysfsPwmBoard::SysfsPwmBoard(std::filesystem::path chip, const std::vector<int> 
   if (!(frequency_hz > 0.0)) {
     throw std::invalid_argument("the PWM frequency must be positive");
   }
-  period_ns_ = std::lround(1e9 / frequency_hz);
+  period_ns_ = std::llround(1e9 / frequency_hz);
 
   // How many channels the chip has, e.g. 4 on the Pi 5
   int chip_channels = 0;
@@ -123,7 +124,7 @@ void SysfsPwmBoard::set_pulse_us(int channel, double pulse_us)
   if (std::find(channels_.begin(), channels_.end(), channel) == channels_.end()) {
     throw std::invalid_argument("PWM channel " + std::to_string(channel) + " wasn't set up");
   }
-  const long duty_ns = std::lround(pulse_us * 1000.0);
+  const int64_t duty_ns = std::llround(pulse_us * 1000.0);
   if (duty_ns < 0 || duty_ns > period_ns_) {
     throw std::invalid_argument("a " + std::to_string(pulse_us) + " us pulse doesn't fit in the PWM period");
   }

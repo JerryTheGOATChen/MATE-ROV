@@ -30,7 +30,7 @@ Allocator::Allocator(
 : max_forward_n_(max_forward_n)
 , max_reverse_n_(max_reverse_n)
 {
-  //Validating Inputs
+  // Validating Inputs
   if (thrusters.empty()) {
     throw std::invalid_argument("there must be at least one thruster");
   }
@@ -38,7 +38,7 @@ Allocator::Allocator(
     throw std::invalid_argument("thrust limits must be positive");
   }
 
-  //Allocation Matrix
+  // Allocation Matrix
   matrix_.resize(6, static_cast<Eigen::Index>(thrusters.size()));
   for (std::size_t i = 0; i < thrusters.size(); ++i) {
     const double length = thrusters[i].direction.norm();
@@ -77,7 +77,7 @@ Allocator::Allocator(
 
 Eigen::VectorXd Allocator::allocate(const Wrench & wrench) const
 {
-  //Allocating the forces
+  // Allocating the forces
   const Eigen::VectorXd group_forces = pseudo_inverse_ * wrench;
   Eigen::VectorXd forces(static_cast<Eigen::Index>(group_of_.size()));
   for (std::size_t i = 0; i < group_of_.size(); ++i) {

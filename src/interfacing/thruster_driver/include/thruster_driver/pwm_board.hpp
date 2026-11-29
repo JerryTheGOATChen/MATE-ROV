@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <vector>
 
@@ -38,7 +39,10 @@ public:
   void set_pulse_us(int channel, double pulse_us) override;
 
   /// The last pulse width per channel, indexed by channel; 0 for a channel never set.
-  const std::vector<double> & pulses() const {return pulses_;}
+  const std::vector<double> & pulses() const
+  {
+    return pulses_;
+  }
 
 private:
   std::vector<double> pulses_;
@@ -64,7 +68,7 @@ private:
 
   std::filesystem::path chip_;
   std::vector<int> channels_;
-  long period_ns_{0};
+  int64_t period_ns_{0};
 };
 
 }  // namespace thruster_driver

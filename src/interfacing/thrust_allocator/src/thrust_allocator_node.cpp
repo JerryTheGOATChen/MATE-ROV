@@ -73,8 +73,10 @@ ThrustAllocatorNode::CallbackReturn ThrustAllocatorNode::on_configure(const rclc
         RCLCPP_WARN(get_logger(), "The thrusters can't push in %s; requests for it are ignored", kAxisNames[axis]);
       } else if (reach < 1.0 - 1e-6) {
         RCLCPP_WARN(
-          get_logger(), "The thrusters can only partly push in %s (%.0f%%); requests for it leak into other directions",
-          kAxisNames[axis], 100.0 * reach);
+          get_logger(),
+          "The thrusters can only partly push in %s (%.0f%%); requests for it leak into other directions",
+          kAxisNames[axis],
+          100.0 * reach);
       }
     }
     RCLCPP_WARN(get_logger(), "The layout controls %d of 6 directions", allocator_->rank());
@@ -82,11 +84,11 @@ ThrustAllocatorNode::CallbackReturn ThrustAllocatorNode::on_configure(const rclc
 
   forces_pub_ = create_publisher<std_msgs::msg::Float64MultiArray>("thrusters/forces", rclcpp::QoS(1));
   wrench_sub_ = create_subscription<geometry_msgs::msg::WrenchStamped>(
-    "controls/wrench", rclcpp::QoS(1),
-    [this](geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg) { on_wrench(*msg); });
+    "controls/wrench", rclcpp::QoS(1), [this](geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg) {
+      on_wrench(*msg);
+    });
 
-  RCLCPP_INFO(
-    get_logger(), "Configured %zu thrusters in %d groups", thrusters.size(), allocator_->group_count());
+  RCLCPP_INFO(get_logger(), "Configured %zu thrusters in %d groups", thrusters.size(), allocator_->group_count());
   return CallbackReturn::SUCCESS;
 }
 
@@ -122,8 +124,12 @@ void ThrustAllocatorNode::on_wrench(const geometry_msgs::msg::WrenchStamped & ms
   // An empty frame is accepted, so `ros2 topic pub` works without filling in the header
   if (!msg.header.frame_id.empty() && msg.header.frame_id != frame_id_) {
     RCLCPP_WARN_THROTTLE(
-      get_logger(), *get_clock(), kWarningThrottleMs, "Dropping a wrench in '%s'; expected '%s'",
-      msg.header.frame_id.c_str(), frame_id_.c_str());
+      get_logger(),
+      *get_clock(),
+      kWarningThrottleMs,
+      "Dropping a wrench in '%s'; expected '%s'",
+      msg.header.frame_id.c_str(),
+      frame_id_.c_str());
     return;
   }
 
