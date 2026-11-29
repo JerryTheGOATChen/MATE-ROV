@@ -20,7 +20,6 @@
 #include <map>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace thrust_allocator
@@ -31,14 +30,14 @@ Allocator::Allocator(
 : max_forward_n_(max_forward_n)
 , max_reverse_n_(max_reverse_n)
 {
-  //Garbage Collecting
+  //Validating Inputs
   if (thrusters.empty()) {
     throw std::invalid_argument("there must be at least one thruster");
   }
   if (max_forward_n <= 0.0 || max_reverse_n <= 0.0) {
     throw std::invalid_argument("thrust limits must be positive");
   }
-  
+
   //Allocation Matrix
   matrix_.resize(6, static_cast<Eigen::Index>(thrusters.size()));
   for (std::size_t i = 0; i < thrusters.size(); ++i) {
@@ -64,13 +63,13 @@ Allocator::Allocator(
     const auto inserted = column_of_label.emplace(label, static_cast<Eigen::Index>(column_of_label.size()));
     group_of_[i] = inserted.first->second;
   }
-  // Every thruster in a group pushes with the same force f, so together they make f * (sum of their columns)
+  // A group pushing with force f makes f * (sum of its columns)
   group_matrix_ = Eigen::MatrixXd::Zero(6, static_cast<Eigen::Index>(column_of_label.size()));
   for (std::size_t i = 0; i < thrusters.size(); ++i) {
     group_matrix_.col(group_of_[i]) += matrix_.col(static_cast<Eigen::Index>(i));
   }
 
-  // The complete orthogonal decomposition gives a pseudo-inverse that also works when B isn't full rank
+  // Unlike B^T (B B^T)^-1, this pseudo-inverse also works when the rank is below 6
   const Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> decomposition(group_matrix_);
   pseudo_inverse_ = decomposition.pseudoInverse();
   rank_ = static_cast<int>(decomposition.rank());
@@ -99,8 +98,7 @@ Eigen::VectorXd Allocator::allocate(const Wrench & wrench) const
 
 double Allocator::reach(int axis) const
 {
-  // group_matrix_ * pseudo_inverse_ projects a wrench onto what the layout can make; its diagonal entry for an axis
-  // is how much of a unit push along that axis survives
+  // G * pinv(G) projects a wrench onto what the layout can make
   return (group_matrix_ * pseudo_inverse_)(axis, axis);
 }
 

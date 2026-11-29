@@ -11,12 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-# Bench test with only the four horizontal thrusters. Load it AFTER the main file; anything here replaces it there:
-#   ros2 run thrust_allocator thrust_allocator_node --ros-args \
-#     --params-file <share>/thrust_allocator/config/thrust_allocator.yaml \
-#     --params-file <share>/thrust_allocator/config/bench_4_horizontals.yaml
-# The same measured corners as the main file (479 x 478.4 mm, centre of mass assumed in the middle), minus the
-# verticals. With no verticals the allocator warns that it can't heave, roll or pitch; that's expected.
+# Bench test with only the four horizontals. Pass it as a second --params-file, after thrust_allocator.yaml; it
+# replaces the layout. Expect warnings that heave, roll and pitch are unreachable.
 /**/thrust_allocator_node:
   ros__parameters:
     thruster_positions: [

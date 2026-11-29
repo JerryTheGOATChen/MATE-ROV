@@ -29,24 +29,13 @@ namespace thrust_allocator
 
 /**
  * @brief Turns the body wrench the velocity controller asks for into one force per thruster.
- * 
+ *
  * ROS2 Wrapper for logic
- * Publishes once per wrench received; it has no timer of its own. When wrenches stop, forces stop, and
- * thruster_driver's timeout takes the thrusters to neutral.
+ * Publishes once per wrench received, with no timer of its own: when wrenches stop, forces stop, and
+ * thruster_driver's timeout takes the thrusters to neutral. Parameters are described in config/thrust_allocator.yaml.
  *
- * Parameters:
- *  - `thruster_positions` (double[]): x, y, z in m per thruster, from the centre of mass, in base_link
- *  - `thruster_directions` (double[]): x, y, z per thruster, the way a positive force pushes the ROV
- *  - `thruster_groups` (int[]): a label per thruster; thrusters with the same label always get the same force, for
- *    thrusters that share a PWM line. Empty (the default) means every thruster is on its own
- *  - `max_forward_n`, `max_reverse_n` (double): the most each thruster can push either way
- *  - `frame_id` (string): the frame wrenches must be in; others are dropped with a warning
- *
- * Subscribes:
- *  - `controls/wrench` (geometry_msgs/WrenchStamped)
- *
- * Publishes:
- *  - `thrusters/forces` (std_msgs/Float64MultiArray): force in N per thruster, in parameter order
+ * Subscribes: `controls/wrench` (geometry_msgs/WrenchStamped)
+ * Publishes: `thrusters/forces` (std_msgs/Float64MultiArray), N per thruster, in parameter order
  */
 class ThrustAllocatorNode : public rclcpp_lifecycle::LifecycleNode
 {
