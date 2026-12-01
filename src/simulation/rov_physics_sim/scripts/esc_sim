@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+# Copyright (c) 2025-present WATonomous. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Stands in for the ESCs and thrusters: turns ESC pulse widths into thrust in Gazebo.
+
+Subscribes (either, in the allocator's thruster order):
+  thrusters/pulses_us (std_msgs/Float64MultiArray, us)   from thruster_driver (Jerry's controls stack)
+  /rov/thruster_pwm   (std_msgs/UInt16MultiArray, us)    from rov_thrust_allocator (Kenley's doc)
+Publishes:
+  /model/rov/joint/<name>_joint/cmd_thrust (std_msgs/Float64, N), bridged to Gazebo
+  /sim/thruster_force   (std_msgs/Float64MultiArray, N), for plots
+  /sim/thruster_markers (visualization_msgs/MarkerArray): an arrow per thruster in base_link
+                        showing the force on the vehicle, 1 cm per newton (green push, red reverse)
+  /sim/rov_model        (visualization_msgs/MarkerArray): the buoyant volumes and the thrusters,
+                        so Foxglove's 3D panel has a vehicle to show
+
+It reads pulse widths, not forces, because pulses are what the real ESCs get.
+"""
+
+import math
+
+import rclpy
+from geometry_msgs.msg import Point, Quaternion
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rov_physics_sim import thrusters as thr
+from rov_physics_sim.vehicle import Vehicle
+from std_msgs.msg import Bool, Float64, Float64MultiArray, UInt16MultiArray
+from visualization_msgs.msg import Marker, MarkerArray
+
+METRES_PER_NEWTON = 0.01
+Z80_DIAMETER = 0.092
+Z80_LENGTH = 0.122
+
+
+def quat_z_to(d):
+    """Quaternion turning +z onto unit vector d (a marker cylinder's axis is z)."""
+    x, y, z = d
+    if z < -0.999999:
+        return Quaternion(x=1.0, y=0.0, z=0.0, w=0.0)
+    q = (-y, x, 0.0, 1.0 + z)  # cross(z, d), 1 + dot(z, d)
+    n = math.sqrt(sum(c * c for c in q))
+    return Quaternion(x=q[0] / n, y=q[1] / n, z=q[2] / n, w=q[3] / n)
+
+
+class EscSim(Node):
+    def __init__(self):
+        super().__init__("esc_sim")
+        allocator_cfg = self.declare_parameter("allocator_config", "").value
+        driver_cfg = self.declare_parameter("driver_config", "").value
+        vehicle_cfg = self.declare_parameter("vehicle_config", "").value
+        self.model = self.declare_parameter("model", "rov").value
+        self.thrusters = thr.load(allocator_cfg, driver_cfg or None)
+        self.vehicle = Vehicle.from_file(vehicle_cfg)
+
+        self.cmd_pubs = [
+            self.create_publisher(Float64, t.topic(self.model), 10)
+            for t in self.thrusters
+        ]
+        self.force_pub = self.create_publisher(
+            Float64MultiArray, "/sim/thruster_force", 10
+        )
+        self.marker_pub = self.create_publisher(
+            MarkerArray, "/sim/thruster_markers", 10
+        )
+        self.model_pub = self.create_publisher(MarkerArray, "/sim/rov_model", 10)
+        self.create_subscription(
+            Float64MultiArray,
+            "thrusters/pulses_us",
+            lambda m: self.on_pulses(m.data),
+            10,
+        )
+        self.create_subscription(
+            UInt16MultiArray, "/rov/thruster_pwm", lambda m: self.on_pulses(m.data), 10
+        )
+        # The ROV's signal lights (MATE Task 2.6 "back on the air"), drawn on top of the vehicle
+        self.lights = False
+        self.create_subscription(
+            Bool,
+            "rov/signal_lights",
+            self.on_lights,
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
+        )
+        self.create_timer(1.0, lambda: self.model_pub.publish(self.rov_model()))
+        self.get_logger().info(
+            f"{len(self.thrusters)} thrusters ({', '.join(t.name for t in self.thrusters)}), "
+            f"{'driver thrust curve' if self.thrusters and self.thrusters[0].curve_pulse_us else 'linear PWM map'}"
+        )
+
+    def on_lights(self, msg):
+        self.lights = msg.data
+        self.model_pub.publish(self.rov_model())
+
+    def on_pulses(self, pulses):
+        if len(pulses) != len(self.thrusters):
+            self.get_logger().error(
+                f"got {len(pulses)} pulse widths for {len(self.thrusters)} thrusters",
+                throttle_duration_sec=2.0,
+            )
+            return
+        forces = [t.force_from_pulse(p) for t, p in zip(self.thrusters, pulses)]
+        for pub, f in zip(self.cmd_pubs, forces):
+            pub.publish(Float64(data=f))
+        self.force_pub.publish(Float64MultiArray(data=forces))
+        self.marker_pub.publish(self.arrows(forces))
+
+    def _marker(self, ns, i, kind):
+        m = Marker()
+        m.header.frame_id = "base_link"
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.frame_locked = True
+        m.ns, m.id, m.type, m.action = ns, i, kind, Marker.ADD
+        m.pose.orientation.w = 1.0
+        return m
+
+    def arrows(self, forces):
+        out = MarkerArray()
+        for i, (t, f) in enumerate(zip(self.thrusters, forces)):
+            m = self._marker("thrust", i, Marker.ARROW)
+            start = thr.in_base_link(t, self.vehicle.com)
+            end = [start[k] + t.direction[k] * f * METRES_PER_NEWTON for k in range(3)]
+            m.points = [
+                Point(x=start[0], y=start[1], z=start[2]),
+                Point(x=end[0], y=end[1], z=end[2]),
+            ]
+            m.scale.x, m.scale.y, m.scale.z = (
+                0.015,
+                0.03,
+                0.04,
+            )  # shaft, head width, head length
+            m.color.a = 1.0
+            m.color.r, m.color.g = (0.0, 0.9) if f >= 0 else (0.95, 0.3)
+            out.markers.append(m)
+        return out
+
+    def rov_model(self):
+        out = MarkerArray()
+        for i, b in enumerate(self.vehicle.boxes):
+            m = self._marker("volumes", i, Marker.CUBE)
+            m.pose.position.x, m.pose.position.y, m.pose.position.z = b.pos
+            m.scale.x, m.scale.y, m.scale.z = b.size
+            m.color.r, m.color.g, m.color.b, m.color.a = 0.75, 0.78, 0.82, 0.55
+            out.markers.append(m)
+        for i, t in enumerate(self.thrusters):
+            m = self._marker("thrusters", i, Marker.CYLINDER)
+            m.pose.position.x, m.pose.position.y, m.pose.position.z = thr.in_base_link(
+                t, self.vehicle.com
+            )
+            m.pose.orientation = quat_z_to(t.direction)
+            m.scale.x = m.scale.y = Z80_DIAMETER
+            m.scale.z = Z80_LENGTH
+            m.color.r, m.color.g, m.color.b, m.color.a = 0.1, 0.45, 0.9, 0.9
+            out.markers.append(m)
+        # Signal lights on top: bright yellow when on, dark when off
+        m = self._marker("signal_lights", 0, Marker.SPHERE)
+        m.pose.position.z = self.vehicle.config["envelope"]["height"] / 2 + 0.03
+        m.scale.x = m.scale.y = m.scale.z = 0.08 if self.lights else 0.05
+        m.color.r, m.color.g, m.color.b, m.color.a = (
+            (1.0, 0.9, 0.1, 1.0) if self.lights else (0.2, 0.2, 0.2, 0.8)
+        )
+        out.markers.append(m)
+        return out
+
+
+def main():
+    rclpy.init()
+    rclpy.spin(EscSim())
+
+
+if __name__ == "__main__":
+    main()
