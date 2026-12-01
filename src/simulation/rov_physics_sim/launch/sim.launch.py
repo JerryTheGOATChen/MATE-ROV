@@ -19,7 +19,10 @@ ros2 launch rov_physics_sim sim.launch.py headless:=true station:=wall_left
 import os
 import tempfile
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import (
+    PackageNotFoundError,
+    get_package_share_directory,
+)
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -45,6 +48,16 @@ from rov_physics_sim import world as pool_world
 from rov_physics_sim.vehicle import Vehicle
 
 PKG = "rov_physics_sim"
+
+
+def _have(package):
+    """Whether a package is installed. rov_hold, rov_comms_loss, rov_autonomy and
+    rov_thrust_allocator aren't on main yet, so the sim runs without them when they're missing."""
+    try:
+        get_package_share_directory(package)
+        return True
+    except PackageNotFoundError:
+        return False
 
 
 def _lifecycle(package, name, params, remappings=()):
@@ -101,6 +114,10 @@ def _setup(context):
     controls = arg("controls")
     if controls not in ("jerry", "kenley", "none"):
         raise ValueError("controls must be jerry, kenley or none")
+    if controls == "kenley" and not _have("rov_thrust_allocator"):
+        raise RuntimeError(
+            "controls:=kenley needs rov_thrust_allocator, which isn't installed"
+        )
     if controls == "kenley":
         allocator_cfg = arg("thrusters_config") or os.path.join(
             get_package_share_directory("rov_thrust_allocator"),
@@ -182,7 +199,10 @@ def _setup(context):
                 output="screen",
             )
         )
-    if camera_on and payload_on and controls == "jerry":
+    skipped = []
+    if camera_on and payload_on and controls == "jerry" and not _have("rov_autonomy"):
+        skipped.append("rov_autonomy (autonomous docking)")
+    elif camera_on and payload_on and controls == "jerry":
         # Autonomous docking (Task 2.4, 20 points): AprilTag detection on the bay camera, and the
         # topside program that flies the payload in. Started by autonomy/dock/start (p in the teleop).
         autonomy_share = get_package_share_directory("rov_autonomy")
@@ -243,15 +263,27 @@ def _setup(context):
         # heartbeat (false) before it moves anything. Topside's heartbeat (pilot/estop, sent by
         # wrench_teleop) reaches it through rov_comms_loss on rov/estop, so the ROV can still
         # surface on its own when topside goes silent (MATE Task 2.6).
+        have_hold = _have("rov_hold")
+        have_comms_loss = _have("rov_comms_loss")
+        if not have_hold:
+            skipped.append(
+                "rov_hold (depth and heading hold): pilot/wrench goes straight to the allocator"
+            )
+        if not have_comms_loss:
+            skipped.append("rov_comms_loss (surface on comms loss)")
         thruster_nodes += _lifecycle(
-            "thrust_allocator", "thrust_allocator_node", [allocator_cfg]
+            "thrust_allocator",
+            "thrust_allocator_node",
+            [allocator_cfg],
+            remappings=[] if have_hold else [("controls/wrench", "pilot/wrench")],
         )
         thruster_nodes += _lifecycle(
             "thruster_driver",
             "thruster_driver_node",
             [driver_cfg, {"backend": "fake"}],
-            remappings=[("pilot/estop", "rov/estop")],
+            remappings=[("pilot/estop", "rov/estop")] if have_comms_loss else [],
         )
+    if use_thrusters and controls == "jerry" and have_comms_loss:
         thruster_nodes.append(
             Node(
                 package="rov_comms_loss",
@@ -267,6 +299,7 @@ def _setup(context):
                 output="screen",
             )
         )
+    if use_thrusters and controls == "jerry" and have_hold:
         # Depth and heading hold between the pilot and the allocator:
         # pilot/wrench -> controls/wrench. depth_hold:=false / heading_hold:=false start a
         # hold off (the pilot passes straight through); the teleop's h / y keys toggle them.
@@ -306,6 +339,7 @@ def _setup(context):
             parameters=[{"config_file": bridge_file, "use_sim_time": True}],
             output="screen",
         ),
+        *[LogInfo(msg=f"Not installed, skipped: {name}") for name in skipped],
         *thruster_nodes,
         # Depth (Bar30), altitude (Ping2) and IMU, on the real drivers' topics
         Node(

@@ -30,7 +30,12 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 IMAGE="rov-sim:latest"
 NAME="rov-sim"
 VOLUME="rov_sim_build"
-PACKAGES="wato_test rov_thrust_allocator thrust_allocator thruster_driver rov_hold rov_comms_loss rov_autonomy rov_physics_sim"
+# Only the ones in this checkout: rov_thrust_allocator, rov_hold, rov_comms_loss and rov_autonomy
+# aren't on main yet, and colcon stops on a package it can't find.
+PACKAGES=""
+for p in wato_test rov_thrust_allocator thrust_allocator thruster_driver rov_hold rov_comms_loss rov_autonomy rov_physics_sim; do
+  if grep -rqs --include=package.xml "<name>$p</name>" "$REPO/src"; then PACKAGES="$PACKAGES $p"; fi
+done
 B="--build-base /ws/build --install-base /ws/install"
 SETUP="source /opt/ros/jazzy/setup.bash"
 

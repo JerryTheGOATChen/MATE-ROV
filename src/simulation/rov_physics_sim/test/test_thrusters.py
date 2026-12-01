@@ -61,6 +61,9 @@ def test_loads_jerrys_layout_and_curve():
 
 @pytest.fixture
 def thrusters():
+    # Kenley's rov_thrust_allocator isn't on main yet; these checks run once it lands.
+    if not os.path.exists(THRUSTERS):
+        pytest.skip("rov_thrust_allocator's thrusters.yaml isn't in this checkout")
     return thr.load(THRUSTERS)
 
 
