@@ -5,9 +5,9 @@
 # Frame: base_link, REP-103. x forward, y left, z up, origin at the centre of Mech's envelope.
 # Units: SI (kg, m, s).
 #
-# Status: PLACEHOLDERS. Mech has given only the overall envelope. Mass, centre of mass, inertia
-# and the buoyant volumes below are estimates sized so the vehicle floats slightly positive.
-# Replace them with Mech's mass-properties report when it arrives.
+# Status: mass, centre of mass and inertia are from Mech's Onshape export (full_rov.urdf, Dec 2026).
+# The buoyant volumes are still estimates, with the flotation sized so the vehicle floats
+# slightly positive at that mass. Replace them with real volumes when Mech has them.
 
 ---
 envelope:  # Mech, Nov 2026: 18 x 14.58 x 11 in
@@ -15,12 +15,17 @@ envelope:  # Mech, Nov 2026: 18 x 14.58 x 11 in
   width: 0.3703
   height: 0.2794
 
+# From Mech's Onshape export (full_rov.urdf, one rigid link). Onshape's frame is y up with the
+# claw towards -z, so base_link x = -z, y = -x, z = +y in Onshape. The centre of mass is measured
+# from the frame's centre, (0.9035, 1.1125, 1.421) m in Onshape, found from the corner brackets
+# and rails (about +/-5 mm). Onshape only counts parts with a material assigned, so if Mech left
+# any part without one the real ROV is heavier than this.
 mass:
-  total: 11.5             # kg. Same placeholder rov_gazebo_sim uses. Includes 6 x ~0.5 kg thrusters.
-  center: [0.0, 0.0, -0.03]  # Heavy parts sit low; keep this below the centre of buoyancy.
-  # Inertia about the centre of mass. Leave null to estimate it as a solid box filling
-  # inertia_fill of the envelope, which is reasonable for a dense, compact frame.
-  inertia: null           # or {ixx: , iyy: , izz: , ixy: 0, ixz: 0, iyz: 0}
+  total: 7.807            # kg (Onshape: 7.80698)
+  center: [0.012, 0.0, -0.001]  # m. Onshape (0.903517, 1.11143, 1.40857) in base_link
+  # Inertia about the centre of mass, kg m^2, rotated into base_link. Set to null to estimate it
+  # as a solid box filling inertia_fill of the envelope instead.
+  inertia: {ixx: 0.180040, iyy: 0.268662, izz: 0.308335, ixy: 0.000332, ixz: 0.024908, iyz: -0.000068}
   inertia_fill: 0.8
 
 water:
@@ -55,9 +60,11 @@ volumes:
   - {name: thruster_br, size: [0.07, 0.06, 0.06], pos: [-0.17, -0.13, -0.05]}
   - {name: thruster_vl, size: [0.06, 0.06, 0.06], pos: [0.0, 0.10, 0.03]}
   - {name: thruster_vr, size: [0.06, 0.06, 0.06], pos: [0.0, -0.10, 0.03]}
-  # Flotation blocks on top. Sized last, so the total is ~2 % positively buoyant.
-  - {name: float_left, size: [0.40, 0.12, 0.058], pos: [0.0, 0.105, 0.1107]}
-  - {name: float_right, size: [0.40, 0.12, 0.058], pos: [0.0, -0.105, 0.1107]}
+  # Flotation blocks on top. Sized last, so the total is ~2 % positively buoyant at the CAD mass,
+  # and moved forward to sit over the centre of mass (12 mm forward, from the claw) so it trims
+  # level. Centred, the ROV would hang about 25 deg nose down.
+  - {name: float_left, size: [0.30, 0.12, 0.025], pos: [0.053, 0.105, 0.1272]}
+  - {name: float_right, size: [0.30, 0.12, 0.025], pos: [0.053, -0.105, 0.1272]}
 
 # Temporary damping so the robot settles in M1. Gazebo's Hydrodynamics system (Fossen).
 # Values are BlueROV2 bring-up numbers (orca4); tune in M2/M4. Negative by convention.
