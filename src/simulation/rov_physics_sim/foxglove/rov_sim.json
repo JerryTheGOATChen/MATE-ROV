@@ -1,0 +1,263 @@
+{
+  "configById": {
+    "3D!rovsim": {
+      "followTf": "base_link",
+      "followMode": "follow-position",
+      "scene": {},
+      "transforms": {},
+      "topics": {
+        "/sim/rov_model": {
+          "visible": true
+        },
+        "/sim/thruster_markers": {
+          "visible": true
+        },
+        "/sim/props": {
+          "visible": true
+        }
+      },
+      "layers": {
+        "grid": {
+          "layerId": "foxglove.Grid",
+          "visible": true,
+          "frameLocked": true,
+          "frameId": "world",
+          "label": "Water surface",
+          "instanceId": "grid",
+          "size": 30,
+          "divisions": 30,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        },
+        "floor": {
+          "layerId": "foxglove.Grid",
+          "visible": true,
+          "frameLocked": true,
+          "frameId": "world",
+          "label": "Pool floor",
+          "instanceId": "floor",
+          "size": 30,
+          "divisions": 15,
+          "color": "#8a8a8a",
+          "position": [
+            0,
+            0,
+            -5.18
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "cameraState": {
+        "distance": 2.5,
+        "perspective": true,
+        "phi": 60,
+        "thetaOffset": 45,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.01,
+        "far": 5000
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "Plot!depth": {
+      "title": "Depth and altitude (m)",
+      "paths": [
+        {
+          "value": "/sim/ground_truth.pose.pose.position.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "true depth"
+        },
+        {
+          "value": "/sensors/depth.pose.pose.position.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "Bar30 (noisy)"
+        },
+        {
+          "value": "/sensors/altitude.range",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "Ping2 altitude above floor"
+        },
+        {
+          "value": "/controls/depth_target.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "depth hold target"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30
+    },
+    "Plot!thrust": {
+      "title": "Thrust per thruster (N)",
+      "paths": [
+        {
+          "value": "/sim/thruster_force.data[0]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "T0 front left"
+        },
+        {
+          "value": "/sim/thruster_force.data[1]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "T1 front right"
+        },
+        {
+          "value": "/sim/thruster_force.data[2]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "T2 rear left"
+        },
+        {
+          "value": "/sim/thruster_force.data[3]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "T3 rear right"
+        },
+        {
+          "value": "/sim/thruster_force.data[4]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "T4 vertical left"
+        },
+        {
+          "value": "/sim/thruster_force.data[5]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "T5 vertical right"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30
+    },
+    "Plot!heading": {
+      "title": "Heading (rad)",
+      "paths": [
+        {
+          "value": "/controls/heading.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "heading (from gyro)"
+        },
+        {
+          "value": "/controls/heading_target.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "heading hold target"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30
+    },
+    "RawMessages!pulses": {
+      "topicPath": "/thrusters/pulses_us",
+      "diffTopicPath": "",
+      "diffMethod": "custom",
+      "diffEnabled": false,
+      "showFullMessageForDiff": false,
+      "expansion": "all"
+    },
+    "Image!dockcam": {
+      "cameraState": {},
+      "imageMode": {
+        "imageTopic": "/docking_bay/camera/image"
+      },
+      "topics": {},
+      "layers": {},
+      "transforms": {},
+      "publish": {},
+      "scene": {}
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "splitPercentage": 62,
+    "first": {
+      "direction": "column",
+      "splitPercentage": 68,
+      "first": "3D!rovsim",
+      "second": "Image!dockcam"
+    },
+    "second": {
+      "direction": "column",
+      "splitPercentage": 30,
+      "first": "Plot!depth",
+      "second": {
+        "direction": "column",
+        "splitPercentage": 38,
+        "first": "Plot!heading",
+        "second": {
+          "direction": "column",
+          "splitPercentage": 68,
+          "first": "Plot!thrust",
+          "second": "RawMessages!pulses"
+        }
+      }
+    }
+  }
+}

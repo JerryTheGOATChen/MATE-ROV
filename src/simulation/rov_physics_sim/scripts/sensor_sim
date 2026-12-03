@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# Copyright (c) 2025-present WATonomous. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Stands in for the ROV's sensors, publishing what the real drivers publish.
+
+From the true pose and velocity (/sim/ground_truth), with Gaussian noise:
+  /sensors/depth               nav_msgs/Odometry, 10 Hz   like pressure_driver's bar30_node:
+                               z = -depth in frame odom, child base_link, only z and its variance set
+  /sensors/altitude            sensor_msgs/Range, 10 Hz   like altimeter_driver's ping2_node:
+                               distance along the beam to the pool floor, frame ping2_link; nothing
+                               published when the beam misses or the floor is out of range
+  /sensors/camera_down/imu     sensor_msgs/Imu, 50 Hz     like the down D435i's IMU: angular velocity and
+                               specific force (gravity included), no orientation; the gyro carries a
+                               slowly wandering bias, so headings integrated from it drift
+and a static base_link -> ping2_link transform (the Ping2 looking straight down).
+
+Mounting positions are parameters; the defaults are guesses until Mech places the sensors.
+"""
+
+import math
+import random
+
+import rclpy
+from geometry_msgs.msg import TransformStamped
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rov_physics_sim import sensors
+from rov_physics_sim import world as pool_world
+from sensor_msgs.msg import Imu, Range
+from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
+
+
+class SensorSim(Node):
+    def __init__(self):
+        super().__init__("sensor_sim")
+        p = self.declare_parameter
+        pool_cfg = p("pool_config", "").value
+        self.noise = p("noise", True).value
+        self.bar30_offset = tuple(p("bar30_offset", [0.0, 0.0, 0.0]).value)
+        self.ping2_offset = tuple(p("ping2_offset", [0.0, 0.0, -0.14]).value)
+        self.depth_stddev = p(
+            "depth_stddev", 0.02
+        ).value  # bar30_node's default variance, 0.0004 m^2
+        self.altitude_stddev = p("altitude_stddev", 0.01).value  # plus 0.5 % of range
+        self.gyro_stddev = p("gyro_stddev", 0.005).value
+        # Gyro bias: a calibrated MEMS gyro (the D435i's BMI055) still starts a few mrad/s off and
+        # wanders. It is what makes a heading integrated from the gyro drift, as it will in the pool.
+        bias0 = p("gyro_bias_stddev", 0.003).value  # rad/s, the turn-on bias spread
+        self.gyro_bias_walk = p("gyro_bias_walk", 0.0003).value  # rad/s per sqrt(s)
+        self.gyro_bias = [self.n(bias0) for _ in range(3)]
+        self.accel_stddev = p("accel_stddev", 0.05).value
+        self.floor_z = -float(pool_world.load(pool_cfg)["pool"]["depth"])
+
+        self.depth_pub = self.create_publisher(Odometry, "/sensors/depth", 10)
+        self.alt_pub = self.create_publisher(Range, "/sensors/altitude", 10)
+        self.imu_pub = self.create_publisher(Imu, "/sensors/camera_down/imu", 10)
+        self.create_subscription(Odometry, "/sim/ground_truth", self.on_truth, 10)
+        self.create_timer(0.1, self.publish_slow)  # Bar30 and Ping2 at 10 Hz
+
+        tf = TransformStamped()
+        tf.header.frame_id, tf.child_frame_id = "base_link", "ping2_link"
+        (
+            tf.transform.translation.x,
+            tf.transform.translation.y,
+            tf.transform.translation.z,
+        ) = self.ping2_offset
+        q = sensors.quat_from_rpy(0.0, math.pi / 2, 0.0)  # Range's +x pointing down
+        r = tf.transform.rotation
+        r.x, r.y, r.z, r.w = q
+        self.static_tf = StaticTransformBroadcaster(self)
+        self.static_tf.sendTransform(tf)
+
+        self.truth = None
+        self.prev = None  # (t, world velocity)
+        self.accel = (0.0, 0.0, 0.0)
+
+    def n(self, stddev):
+        return random.gauss(0.0, stddev) if self.noise and stddev > 0 else 0.0
+
+    def on_truth(self, msg):
+        pose, twist = msg.pose.pose, msg.twist.twist
+        q = (
+            pose.orientation.x,
+            pose.orientation.y,
+            pose.orientation.z,
+            pose.orientation.w,
+        )
+        pos = (pose.position.x, pose.position.y, pose.position.z)
+        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        v_world = sensors.rotate(q, (twist.linear.x, twist.linear.y, twist.linear.z))
+        if self.prev and t > self.prev[0]:
+            dt = t - self.prev[0]
+            raw = tuple((v_world[i] - self.prev[1][i]) / dt for i in range(3))
+            # Differencing a 50 Hz velocity is noisy; a light low-pass keeps it believable
+            self.accel = tuple(0.7 * self.accel[i] + 0.3 * raw[i] for i in range(3))
+            self.gyro_bias = [
+                b + self.n(self.gyro_bias_walk * math.sqrt(dt)) for b in self.gyro_bias
+            ]
+        self.prev = (t, v_world)
+        self.truth = (msg.header.stamp, pos, q)
+
+        imu = Imu()
+        imu.header.stamp = msg.header.stamp
+        imu.header.frame_id = "base_link"
+        imu.orientation_covariance[0] = -1.0  # no orientation, like the D435i
+        bx, by, bz = self.gyro_bias
+        imu.angular_velocity.x = twist.angular.x + bx + self.n(self.gyro_stddev)
+        imu.angular_velocity.y = twist.angular.y + by + self.n(self.gyro_stddev)
+        imu.angular_velocity.z = twist.angular.z + bz + self.n(self.gyro_stddev)
+        f = sensors.specific_force(q, self.accel)
+        imu.linear_acceleration.x = f[0] + self.n(self.accel_stddev)
+        imu.linear_acceleration.y = f[1] + self.n(self.accel_stddev)
+        imu.linear_acceleration.z = f[2] + self.n(self.accel_stddev)
+        for i in (0, 4, 8):
+            imu.angular_velocity_covariance[i] = self.gyro_stddev**2
+            imu.linear_acceleration_covariance[i] = self.accel_stddev**2
+        self.imu_pub.publish(imu)
+
+    def publish_slow(self):
+        if self.truth is None:
+            return
+        stamp, pos, q = self.truth
+
+        d = Odometry()
+        d.header.stamp = stamp
+        d.header.frame_id, d.child_frame_id = "odom", "base_link"
+        d.pose.pose.position.z = sensors.depth_z(pos, q, self.bar30_offset) + self.n(
+            self.depth_stddev
+        )
+        d.pose.pose.orientation.w = 1.0
+        d.pose.covariance[14] = self.depth_stddev**2
+        self.depth_pub.publish(d)
+
+        rng = sensors.altitude(pos, q, self.floor_z, self.ping2_offset)
+        if rng is not None:
+            r = Range()
+            r.header.stamp = stamp
+            r.header.frame_id = "ping2_link"
+            r.radiation_type = Range.ULTRASOUND
+            r.field_of_view = sensors.PING2_FIELD_OF_VIEW
+            r.min_range, r.max_range = sensors.PING2_MIN_RANGE, sensors.PING2_MAX_RANGE
+            r.range = rng + self.n(self.altitude_stddev + 0.005 * rng)
+            self.alt_pub.publish(r)
+
+
+def main():
+    rclpy.init()
+    rclpy.spin(SensorSim())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+# Copyright (c) 2025-present WATonomous. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Fly the sim from the keyboard: publishes the body wrench for the thrust allocator.
+
+It publishes on pilot/wrench (to rov_hold's depth and heading hold, then Jerry's thrust_allocator)
+and /rov/cmd_wrench (Kenley's allocator), and sends the pilot/estop heartbeat (false: not stopped)
+that thruster_driver needs before it will spin anything. Quitting sends e-stop true.
+
+  w/s  surge forward/back     a/d  sway left/right
+  r/f  heave up/down          q/e  yaw left/right
+  1-9  effort (10-90 % of the force/torque below)
+  h  depth hold on/off      y  heading hold on/off
+  g  gripper open/close (the cargo payload's U-bolt)
+  c  cut / restore comms (MATE Task 2.6: the ROV should surface on its own)
+  p  autonomous docking (Task 2.4, EXPERIMENTAL, doesn't finish yet): park over the docking bay
+     holding the payload, press p, hands off; any other key takes control back
+  space  stop               x or Ctrl-C  quit
+
+Each key press holds its command for --hold seconds (default 0.5), and the wrench is republished
+at 20 Hz, so the allocator's 0.25 s watchdog stays fed. Run it in its own terminal:
+
+  ros2 run rov_physics_sim wrench_teleop
+  ros2 run rov_physics_sim wrench_teleop --demo     # scripted tour, no keyboard
+"""
+
+import argparse
+import select
+import sys
+import termios
+import time
+import tty
+
+import rclpy
+from geometry_msgs.msg import WrenchStamped
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Bool, Empty, String
+
+FORCE = 60.0  # N at 100 % effort
+TORQUE = 10.0  # Nm at 100 % effort
+
+KEYS = {
+    "w": (1, 0, 0, 0),
+    "s": (-1, 0, 0, 0),
+    "a": (0, 1, 0, 0),
+    "d": (0, -1, 0, 0),
+    "r": (0, 0, 1, 0),
+    "f": (0, 0, -1, 0),
+    "q": (0, 0, 0, 1),
+    "e": (0, 0, 0, -1),
+}
+
+# (seconds, surge, sway, heave, yaw) as fractions of FORCE / TORQUE. With depth hold on, the
+# pauses hold the depth the dive reached instead of floating back up.
+DEMO = [
+    (4, 0, 0, -0.6, 0),  # dive
+    (6, 0, 0, 0, 0),  # let go: depth hold keeps it there
+    (4, 0.5, 0, 0, 0),  # surge
+    (3, 0, 0, 0, 0),
+    (4, 0, 0.5, 0, 0),  # sway left
+    (3, 0, 0, 0, 0),
+    (4, 0, 0, 0, 0.5),  # yaw left
+    (3, 0, 0, 0, 0),
+    (4, 0.4, 0, 0, 0.3),  # arc
+    (3, 0, 0, 0, 0),
+    (6, 0, 0, 0.8, 0),  # surface
+]
+
+
+class Publishers:
+    """The wrench on both allocators' topics, plus the e-stop heartbeat."""
+
+    def __init__(self, node):
+        self.wrench = [
+            node.create_publisher(WrenchStamped, "pilot/wrench", 10),
+            node.create_publisher(WrenchStamped, "/rov/cmd_wrench", 10),
+        ]
+        reliable = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+        self.estop = node.create_publisher(Bool, "pilot/estop", reliable)
+        self.hold = {
+            "depth": node.create_publisher(Bool, "pilot/depth_hold", reliable),
+            "heading": node.create_publisher(Bool, "pilot/heading_hold", reliable),
+        }
+        self.gripper = node.create_publisher(Bool, "/sim/gripper", reliable)
+        self.dock_start = node.create_publisher(Empty, "autonomy/dock/start", reliable)
+        self.dock_abort = node.create_publisher(Empty, "autonomy/dock/abort", reliable)
+        self.dock_state = ""
+        node.create_subscription(
+            String,
+            "autonomy/dock/state",
+            lambda m: setattr(self, "dock_state", m.data),
+            reliable,
+        )
+
+    def set_hold(self, which, on):
+        self.hold[which].publish(Bool(data=on))
+        print(f"{which} hold {'on' if on else 'off'}")
+
+    def publish(self, m, stop=False):
+        for p in self.wrench:
+            p.publish(m)
+        self.estop.publish(Bool(data=stop))
+
+
+def wrench(node, pub, cmd, effort, stop=False):
+    m = WrenchStamped()
+    m.header.stamp = node.get_clock().now().to_msg()
+    m.header.frame_id = "base_link"
+    m.wrench.force.x = float(cmd[0] * FORCE * effort)
+    m.wrench.force.y = float(cmd[1] * FORCE * effort)
+    m.wrench.force.z = float(cmd[2] * FORCE * effort)
+    m.wrench.torque.z = float(cmd[3] * TORQUE * effort)
+    pub.publish(m, stop)
+
+
+def demo(node, pub):
+    pub.set_hold("depth", True)
+    pub.set_hold("heading", True)
+    print("waiting 4 s for the ESCs to arm")
+    end = time.monotonic() + 4.0
+    while time.monotonic() < end:
+        wrench(node, pub, (0, 0, 0, 0), 0)
+        rclpy.spin_once(node, timeout_sec=0.05)
+    for seconds, *cmd in DEMO:
+        print(
+            f"surge {cmd[0]:+.1f}  sway {cmd[1]:+.1f}  heave {cmd[2]:+.1f}  yaw {cmd[3]:+.1f}"
+        )
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            wrench(node, pub, cmd, 1.0)
+            rclpy.spin_once(node, timeout_sec=0.05)
+
+
+def keyboard(node, pub, hold):
+    print(__doc__.split("\n\n")[2])
+    settings = termios.tcgetattr(sys.stdin)
+    cmd, effort, until = (0, 0, 0, 0), 0.5, 0.0
+    holding = {"depth": True, "heading": True}
+    for which, on in holding.items():
+        pub.set_hold(which, on)
+    gripped = True  # the payload starts in the gripper
+    cut = False  # comms cut: send nothing at all, like a pulled tether link
+    auto = False  # the docking program is flying: the pilot sends nothing
+    last_dock_state = ""
+    try:
+        tty.setcbreak(sys.stdin.fileno())
+        while rclpy.ok():
+            if pub.dock_state != last_dock_state:
+                last_dock_state = pub.dock_state
+                print(f"docking: {last_dock_state}")
+                if auto and last_dock_state.startswith(("DONE", "FAILED")):
+                    auto = False
+                    gripped = (
+                        False  # the program let go of the payload, or it's done trying
+                    )
+                    print("pilot has control")
+            if select.select([sys.stdin], [], [], 0.05)[0]:
+                k = sys.stdin.read(1).lower()
+                if k in ("x", "\x03"):
+                    break
+                if auto:
+                    pub.dock_abort.publish(Empty())  # any key: the pilot takes over
+                    auto = False
+                    print("docking aborted: pilot has control")
+                    continue
+                if k == "p" and not cut:
+                    auto = True
+                    cmd = (0, 0, 0, 0)
+                    pub.dock_start.publish(Empty())
+                    print("AUTONOMOUS DOCKING: hands off (any key takes over)")
+                    continue
+                if k == "c":
+                    cut = not cut
+                    print("COMMS CUT: topside silent" if cut else "comms restored")
+                elif cut:
+                    continue  # a cut link carries no commands
+                elif k == "g":
+                    gripped = not gripped
+                    pub.gripper.publish(Bool(data=gripped))
+                    print(f"gripper {'closing' if gripped else 'open'}")
+                elif k in ("h", "y"):
+                    which = "depth" if k == "h" else "heading"
+                    holding[which] = not holding[which]
+                    pub.set_hold(which, holding[which])
+                elif k in KEYS:
+                    cmd, until = KEYS[k], time.monotonic() + hold
+                elif k == " ":
+                    cmd = (0, 0, 0, 0)
+                elif k.isdigit() and k != "0":
+                    effort = int(k) / 10
+                    print(f"effort {effort:.0%}")
+            if time.monotonic() > until:
+                cmd = (0, 0, 0, 0)
+            if not cut and not auto:
+                wrench(node, pub, cmd, effort)
+            rclpy.spin_once(node, timeout_sec=0)
+    finally:
+        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, settings)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--demo", action="store_true", help="fly a scripted tour instead"
+    )
+    parser.add_argument(
+        "--hold", type=float, default=0.5, help="seconds each key press lasts"
+    )
+    args, ros_args = parser.parse_known_args()
+    rclpy.init(args=ros_args)
+    node = rclpy.create_node("wrench_teleop")
+    pub = Publishers(node)
+    try:
+        demo(node, pub) if args.demo else keyboard(node, pub, args.hold)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        wrench(node, pub, (0, 0, 0, 0), 0, stop=True)
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+# Copyright (c) 2025-present WATonomous. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""MATE Task 2.4 in the sim: a stand-in gripper for the cargo payload, and a judge for the docking.
+
+Gripper: /sim/gripper (std_msgs/Bool, true = close). Closing grabs the payload's U-bolt only when
+it is within reach (10 cm of the grip point under the ROV's front); opening lets it go. The payload
+starts held, as if handed to the ROV at the surface. /sim/gripper/holding (Bool) says which.
+
+Judge: /sim/docking/status (std_msgs/String) and /sim/docking/inserted (Bool, true once the
+payload's pipe is in the port and the ROV has let go: the manual's definition of success).
+
+Markers: /sim/props (visualization_msgs/MarkerArray, world frame): the port and the payload, for
+Foxglove's 3D panel.
+"""
+
+import math
+
+import rclpy
+from geometry_msgs.msg import Point
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rov_physics_sim import props, sensors
+from rov_physics_sim import world as pool_world
+from std_msgs.msg import Bool, Empty, String
+from visualization_msgs.msg import Marker, MarkerArray
+
+REACH = 0.10  # m between the grip point and the U-bolt
+
+
+def pose_of(msg):
+    p, q = msg.pose.pose.position, msg.pose.pose.orientation
+    return (p.x, p.y, p.z), (q.x, q.y, q.z, q.w)
+
+
+class DockingSim(Node):
+    def __init__(self):
+        super().__init__("docking_sim")
+        pool = pool_world.load(self.declare_parameter("pool_config", "").value)
+        self.has_bay = self.declare_parameter("bay", True).value
+        if self.has_bay:
+            self.bay_xy, self.bay_h = props.bay_frame(pool)
+            self.top_z = props.port_top_z(pool)
+            self.floor_z = -pool["pool"]["depth"]
+        self.holding = True  # the DetachableJoint attaches at spawn
+        self.rov = None
+        self.payload = None
+        self.status = ""
+        self.inserted = False
+
+        rel = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+        self.attach_pub = self.create_publisher(Empty, "/sim/gripper/attach", rel)
+        self.detach_pub = self.create_publisher(Empty, "/sim/gripper/detach", rel)
+        self.holding_pub = self.create_publisher(Bool, "/sim/gripper/holding", rel)
+        self.status_pub = self.create_publisher(String, "/sim/docking/status", rel)
+        self.inserted_pub = self.create_publisher(Bool, "/sim/docking/inserted", rel)
+        self.marker_pub = self.create_publisher(MarkerArray, "/sim/props", 10)
+        self.create_subscription(
+            Odometry,
+            "/sim/ground_truth",
+            lambda m: setattr(self, "rov", pose_of(m)),
+            10,
+        )
+        self.create_subscription(
+            Odometry,
+            "/sim/payload/ground_truth",
+            lambda m: setattr(self, "payload", pose_of(m)),
+            10,
+        )
+        self.create_subscription(Bool, "/sim/gripper", self.on_gripper, rel)
+        self.create_timer(0.5, self.judge)
+        self.create_timer(0.1, self.markers)
+
+    def grip_point(self):
+        pos, q = self.rov
+        return sensors.point_in_world(pos, q, props.GRIPPER)
+
+    def ubolt(self):
+        pos, q = self.payload
+        return sensors.point_in_world(pos, q, props.UBOLT)
+
+    def on_gripper(self, msg):
+        if msg.data == self.holding:
+            return
+        if not msg.data:
+            self.detach_pub.publish(Empty())
+            self.holding = False
+            self.get_logger().info("Gripper open: payload released")
+        elif self.rov and self.payload:
+            gap = math.dist(self.grip_point(), self.ubolt())
+            if gap <= REACH:
+                self.attach_pub.publish(Empty())
+                self.holding = True
+                self.get_logger().info("Gripper closed on the U-bolt")
+            else:
+                self.get_logger().info(
+                    f"Gripper closed on nothing: the U-bolt is {gap:.2f} m away"
+                )
+        self.holding_pub.publish(Bool(data=self.holding))
+
+    def judge(self):
+        self.holding_pub.publish(Bool(data=self.holding))
+        if not self.has_bay or self.payload is None:
+            return
+        pos, q = self.payload
+        tip = sensors.point_in_world(
+            pos, q, props.PIPE_TIP
+        )  # the payload tilts as the ROV pitches
+        in_port = props.inserted(tip, self.bay_xy, self.top_z)
+        if in_port and not self.holding:
+            status = "DOCKED: payload in the port and released (Task 2.4 complete)"
+        elif in_port:
+            status = "in the port, still held: open the gripper to finish"
+        else:
+            off = math.hypot(tip[0] - self.bay_xy[0], tip[1] - self.bay_xy[1])
+            above = tip[2] - self.top_z
+            who = "held" if self.holding else "loose"
+            status = f"payload {who}: pipe tip {off:.2f} m from the port axis, {above:+.2f} m above the rim"
+        done = in_port and not self.holding
+        if done != self.inserted or status.split(":")[0] != self.status.split(":")[0]:
+            self.get_logger().info(status)
+        self.status, self.inserted = status, done
+        self.status_pub.publish(String(data=status))
+        self.inserted_pub.publish(Bool(data=done))
+
+    def markers(self):
+        out = MarkerArray()
+        stamp = self.get_clock().now().to_msg()
+
+        def cyl(ns, i, pos, d, h, rgba, q=(0.0, 0.0, 0.0, 1.0)):
+            m = Marker()
+            m.header.frame_id, m.header.stamp = "world", stamp
+            m.ns, m.id, m.type, m.action = ns, i, Marker.CYLINDER, Marker.ADD
+            m.pose.position.x, m.pose.position.y, m.pose.position.z = pos
+            (
+                m.pose.orientation.x,
+                m.pose.orientation.y,
+                m.pose.orientation.z,
+                m.pose.orientation.w,
+            ) = q
+            m.scale.x = m.scale.y = d
+            m.scale.z = h
+            m.color.r, m.color.g, m.color.b, m.color.a = rgba
+            return m
+
+        if self.has_bay:
+            bx, by = self.bay_xy
+            out.markers.append(
+                cyl(
+                    "dock",
+                    0,
+                    (bx, by, self.floor_z + self.bay_h / 2),
+                    props.PORT_OD,
+                    self.bay_h,
+                    (0.95, 0.95, 0.95, 0.9),
+                )
+            )
+            base = Marker()
+            base.header.frame_id, base.header.stamp = "world", stamp
+            base.ns, base.id, base.type, base.action = (
+                "dock",
+                1,
+                Marker.LINE_LIST,
+                Marker.ADD,
+            )
+            base.pose.orientation.w = 1.0
+            base.scale.x = 0.02
+            base.color.r = base.color.g = base.color.b = base.color.a = 0.9
+            z0 = self.floor_z + 0.01
+            base.points = [
+                Point(x=bx - 0.24, y=by, z=z0),
+                Point(x=bx + 0.24, y=by, z=z0),
+                Point(x=bx, y=by - 0.24, z=z0),
+                Point(x=bx, y=by + 0.24, z=z0),
+            ]
+            out.markers.append(base)
+        if self.payload:
+            pos, q = self.payload
+            bucket = sensors.point_in_world(pos, q, (0, 0, props.BUCKET_H / 2))
+            pipe = sensors.point_in_world(pos, q, (0, 0, -props.PIPE_BELOW / 2))
+            out.markers.append(
+                cyl(
+                    "payload",
+                    0,
+                    bucket,
+                    props.BUCKET_D,
+                    props.BUCKET_H,
+                    (0.95, 0.45, 0.1, 0.85),
+                    q,
+                )
+            )
+            out.markers.append(
+                cyl(
+                    "payload",
+                    1,
+                    pipe,
+                    props.PIPE_OD,
+                    props.PIPE_BELOW,
+                    (0.95, 0.95, 0.95, 1.0),
+                    q,
+                )
+            )
+            ok = self.inserted
+            tip = sensors.point_in_world(pos, q, props.PIPE_TIP)
+            out.markers.append(
+                cyl(
+                    "payload",
+                    2,
+                    tip,
+                    props.PIPE_OD,
+                    0.01,
+                    (0.1, 0.8, 0.2, 1.0) if ok else (0.1, 0.1, 0.1, 1.0),
+                    q,
+                )
+            )
+        self.marker_pub.publish(out)
+
+
+def main():
+    rclpy.init()
+    rclpy.spin(DockingSim())
+
+
+if __name__ == "__main__":
+    main()
