@@ -1,17 +1,3 @@
-// Copyright (c) 2025-present WATonomous. All rights reserved.
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-
 #pragma once
 
 #include <cstdint>
@@ -24,6 +10,12 @@ namespace ping360_driver
 constexpr uint16_t kGradiansPerTurn = 400;  // head turns in gradians, 400 to a full circle
 constexpr double kSampleTickSeconds = 25e-9;  // sample period is counted in ticks of 25ns
 constexpr uint16_t kMaxSamples = 1200;  // most samples one ping can return
+constexpr uint16_t kMinSamples = 200;
+constexpr uint16_t kMinSamplePeriodTicks = 80;  // 2 microseconds
+constexpr uint16_t kMaxSamplePeriodTicks = 40000;  // 1 millisecond
+constexpr uint16_t kMaxTransmitDurationUs = 1000;  // 1 millisecond
+constexpr uint16_t kMinTransmitFrequencyKhz = 500;
+constexpr uint16_t kMaxTransmitFrequencyKhz = 1000;
 
 struct Ping360Settings
 {
@@ -32,6 +24,7 @@ struct Ping360Settings
   uint16_t sample_period_ticks{0};
   uint16_t number_of_samples{0};
   uint16_t transmit_frequency_khz{750};
+  uint16_t transmit_duration_us{0};  // how long the sound pulse lasts, 1 to 1000 microseconds
 };
 
 struct Ping360Ping

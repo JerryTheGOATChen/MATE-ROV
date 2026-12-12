@@ -29,6 +29,9 @@ add_library(ping360_component SHARED
   src/conversions.cpp
   src/fake_ping360.cpp
   src/ping360_node.cpp
+  src/ping360_messages.cpp
+  src/ping_protocol.cpp
+  src/ping360.cpp
 )
 
 target_include_directories(ping360_component
@@ -73,6 +76,8 @@ if(BUILD_TESTING)
   add_wato_test(test_ping_360_node test/test_ping_360_node.cpp
     LIBRARIES ping360_component ${lifecycle_msgs_TARGETS}
   )
+  add_wato_test(test_ping360_messages test/test_ping360_messages.cpp LIBRARIES ping360_component)
+  add_wato_test(test_ping360 test/test_ping360.cpp LIBRARIES ping360_component)
 endif()
 
 ament_package()

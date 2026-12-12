@@ -1,23 +1,10 @@
-// Copyright (c) 2025-present WATonomous. All rights reserved.
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <future>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -58,6 +45,7 @@ struct SourceControl
 {
   std::atomic<bool> answers{true};
   std::atomic<bool> closed{false};
+  std::atomic<int> fails_at_angle{-1};
 };
 
 class ControlledSource : public PingSource
@@ -75,6 +63,9 @@ public:
   {
     if (!control_->answers) {
       return std::nullopt;
+    }
+    if (settings.angle_grad == control_->fails_at_angle) {
+      throw std::runtime_error("Simulated sonar refusal at ping");
     }
     return fake_.ping(settings);
   }
@@ -145,6 +136,15 @@ TEST_CASE_METHOD(TestExecutorFixture, "Ping360Node publishes its pings", "[ping3
     REQUIRE(future.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout);
   }
 
+  SECTION("A ping that fails does not stop the sweep")
+  {
+    control->fails_at_angle = 0;
+    auto in_flight = pings_sub->expect_next_message();
+    in_flight.wait_for(std::chrono::milliseconds(200));
+    auto future = pings_sub->expect_next_message();
+    REQUIRE(future.wait_for(kMessageTimeout) == std::future_status::ready);
+  }
+
   SECTION("Cleaning up releases the sonar")
   {
     REQUIRE(node->trigger_transition(Transition::TRANSITION_DEACTIVATE).id() == State::PRIMARY_STATE_INACTIVE);
@@ -174,6 +174,27 @@ TEST_CASE_METHOD(TestExecutorFixture, "Ping360Node refuses bad parameters", "[pi
   SECTION("A gain the sonar does not have")
   {
     auto node = make_node(control, {{"gain_setting", 3}});
+    add_node(node);
+    REQUIRE(node->trigger_transition(Transition::TRANSITION_CONFIGURE).id() == State::PRIMARY_STATE_UNCONFIGURED);
+  }
+
+  SECTION("Fewer samples than the Ping360 takes")
+  {
+    auto node = make_node(control, {{"number_of_samples", 199}});
+    add_node(node);
+    REQUIRE(node->trigger_transition(Transition::TRANSITION_CONFIGURE).id() == State::PRIMARY_STATE_UNCONFIGURED);
+  }
+
+  SECTION("A range too short for the number of samples")
+  {
+    auto node = make_node(control, {{"range_m", 0.1}, {"number_of_samples", 200}});
+    add_node(node);
+    REQUIRE(node->trigger_transition(Transition::TRANSITION_CONFIGURE).id() == State::PRIMARY_STATE_UNCONFIGURED);
+  }
+
+  SECTION("A transmit duration the Ping360 cannot do")
+  {
+    auto node = make_node(control, {{"transmit_duration_us", 0}});
     add_node(node);
     REQUIRE(node->trigger_transition(Transition::TRANSITION_CONFIGURE).id() == State::PRIMARY_STATE_UNCONFIGURED);
   }
